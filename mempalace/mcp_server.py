@@ -11,6 +11,7 @@ Tools (read):
   mempalace_get_taxonomy    — full wing → room → count tree
   mempalace_search          — semantic search, optional wing/room filter
   mempalace_check_duplicate — check if content already exists before filing
+  mempalace_kg_check_fact   — verify a fact against the KG (confirmed/contradicted/unknown)
 
 Tools (write):
   mempalace_add_drawer      — file verbatim content into a wing/room
@@ -30,8 +31,10 @@ from .palace_graph import traverse, find_tunnels, graph_stats
 import chromadb
 
 from .knowledge_graph import KnowledgeGraph
+from .fact_checker import FactChecker
 
 _kg = KnowledgeGraph()
+_fact_checker = FactChecker(_kg)
 
 logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stderr)
 logger = logging.getLogger("mempalace_mcp")
@@ -343,6 +346,17 @@ def tool_kg_stats():
     return _kg.stats()
 
 
+def tool_kg_check_fact(
+    subject: str, predicate: str, object: str, as_of: str = None
+):
+    """
+    Check whether a statement is confirmed, contradicted, or unknown in the KG.
+
+    Returns verdict + supporting evidence + conflicting triples.
+    """
+    return _fact_checker.check(subject, predicate, obj=object, as_of=as_of)
+
+
 # ==================== AGENT DIARY ====================
 
 
@@ -550,6 +564,28 @@ TOOLS = {
         "description": "Knowledge graph overview: entities, triples, current vs expired facts, relationship types.",
         "input_schema": {"type": "object", "properties": {}},
         "handler": tool_kg_stats,
+    },
+    "mempalace_kg_check_fact": {
+        "description": (
+            "Check whether a fact is confirmed, contradicted, or unknown in the knowledge graph. "
+            "Pass subject → predicate → object (e.g. 'Max', 'child_of', 'Alice'). "
+            "Returns verdict: confirmed | contradicted | unknown, plus evidence and conflicting triples. "
+            "Use this before asserting something about a person or project — verify first."
+        ),
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "subject": {"type": "string", "description": "The entity doing/being something (e.g. 'Max')"},
+                "predicate": {"type": "string", "description": "The relationship type (e.g. 'child_of', 'works_at')"},
+                "object": {"type": "string", "description": "The connected entity (e.g. 'Alice')"},
+                "as_of": {
+                    "type": "string",
+                    "description": "Check only facts valid at this date (YYYY-MM-DD, optional)",
+                },
+            },
+            "required": ["subject", "predicate", "object"],
+        },
+        "handler": tool_kg_check_fact,
     },
     "mempalace_traverse": {
         "description": "Walk the palace graph from a room. Shows connected ideas across wings — the tunnels. Like following a thread through the palace: start at 'chromadb-setup' in wing_code, discover it connects to wing_myproject (planning) and wing_user (feelings about it).",
